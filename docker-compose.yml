@@ -1,0 +1,109 @@
+version: "3.8"
+
+services:
+  # ==========================
+  # 🦓 ZOOKEEPER
+  # ==========================
+  zookeeper:
+    image: zookeeper:3.8
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      ZOO_MY_ID: 1
+      ZOO_SERVERS: server.1=zookeeper:2888:3888
+
+  # ==========================
+  # 🐘 POSTGRESQL (metastore)
+  # ==========================
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    environment:
+      POSTGRES_USER: druid
+      POSTGRES_PASSWORD: druid
+      POSTGRES_DB: labdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  # ==========================
+  # 🧠 DRUID COORDINATOR + OVERLORD
+  # ==========================
+  druid-coordinator:
+    image: apache/druid:27.0.0
+    container_name: druid-coordinator
+    depends_on:
+      - zookeeper
+      - postgres
+    ports:
+      - "8081:8081"
+    environment:
+      - DRUID_METADATA_STORAGE_TYPE=postgresql
+      - DRUID_METADATA_STORAGE_CONNECT_URI=jdbc:postgresql://postgres:5432/labdb
+      - DRUID_METADATA_STORAGE_USER=druid
+      - DRUID_METADATA_STORAGE_PASSWORD=druid
+      - DRUID_ZOOKEEPER_CONNECT=zookeeper:2181
+    command: ["coordinator"]
+    volumes:
+      - ./conf/druid/cluster/coordinator-overlord:/opt/druid/conf/druid/cluster/coordinator-overlord
+      - druid_data:/opt/druid/var
+
+  # ==========================
+  # ⚡ DRUID BROKER
+  # ==========================
+  druid-broker:
+    image: apache/druid:27.0.0
+    container_name: druid-broker
+    depends_on:
+      - druid-coordinator
+    ports:
+      - "8082:8082"
+    environment:
+      - DRUID_ZOOKEEPER_CONNECT=zookeeper:2181
+    command: ["broker"]
+    volumes:
+      - ./conf/druid/cluster/broker:/opt/druid/conf/druid/cluster/broker
+      - druid_data:/opt/druid/var
+
+  # ==========================
+  # 🧩 DRUID HISTORICAL
+  # ==========================
+  druid-historical:
+    image: apache/druid:27.0.0
+    container_name: druid-historical
+    depends_on:
+      - druid-coordinator
+    ports:
+      - "8083:8083"
+    environment:
+      - DRUID_ZOOKEEPER_CONNECT=zookeeper:2181
+    command: ["historical"]
+    volumes:
+      - ./conf/druid/cluster/historical:/opt/druid/conf/druid/cluster/historical
+      - druid_data:/opt/druid/var
+
+  # ==========================
+  # ⚙️ DRUID MIDDLEMANAGER
+  # ==========================
+  druid-middlemanager:
+    image: apache/druid:27.0.0
+    container_name: druid-middlemanager
+    depends_on:
+      - druid-coordinator
+    ports:
+      - "8091:8091"
+    environment:
+      - DRUID_ZOOKEEPER_CONNECT=zookeeper:2181
+    command: ["middleManager"]
+    volumes:
+      - ./conf/druid/cluster/middleManager:/opt/druid/conf/druid/cluster/middleManager
+      - druid_data:/opt/druid/var
+
+# ==========================
+# 📦 VOLUMES
+# ==========================
+volumes:
+  druid_data:
+  pg_data:
